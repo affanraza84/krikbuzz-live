@@ -1,0 +1,25 @@
+{
+  "name": "krikbuzz-live",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "pnpm@10.20.0",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "dev:web": "pnpm --filter @krikbuzz/web dev",
+    "dev:server": "pnpm --filter @krikbuzz/server dev",
+    "build": "pnpm --filter @krikbuzz/shared build && pnpm --filter @krikbuzz/server build && pnpm --filter @krikbuzz/web build",
+    "typecheck": "pnpm --filter @krikbuzz/shared typecheck && pnpm --filter @krikbuzz/server typecheck && pnpm --filter @krikbuzz/web typecheck",
+    "lint": "eslint .",
+    "test": "pnpm --filter @krikbuzz/shared test && pnpm --filter @krikbuzz/server test"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.22.0",
+    "eslint": "^9.22.0",
+    "eslint-plugin-react-hooks": "^5.2.0",
+    "globals": "^16.0.0",
+    "typescript": "^5.8.2",
+    "typescript-eslint": "^8.26.0"
+  }
+}
