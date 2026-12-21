@@ -21,6 +21,7 @@ export interface WsHubOptions {
   jwtSecret: string;
   matches: MatchRepository;
   eventBus: EventBus;
+  allowedOrigins?: string[];
   heartbeatIntervalMs?: number;
   maxBufferedBytes?: number;
   maxReplayBuffer?: number;
@@ -264,6 +265,23 @@ export class MatchWsHub {
     ws: WebSocket,
     req: http.IncomingMessage
   ): Promise<void> {
+    const allowedOrigins = this.options.allowedOrigins;
+    const originHeader = req.headers.origin;
+    if (
+      allowedOrigins &&
+      allowedOrigins.length > 0 &&
+      originHeader &&
+      !allowedOrigins.includes(originHeader)
+    ) {
+      sendImmediate(ws, {
+        type: "error",
+        code: "ORIGIN_NOT_ALLOWED",
+        message: "WebSocket origin is not allowed",
+      });
+      ws.close(1008, "Origin not allowed");
+      return;
+    }
+
     const url = new URL(
       req.url ?? "/ws",
       `http://${req.headers.host ?? "localhost"}`
