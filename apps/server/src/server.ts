@@ -12,6 +12,7 @@ import { InMemoryEventBus } from "./lib/eventBus.js";
 import { GeminiModerationService } from "./lib/moderation.js";
 import { disconnectPrisma, getPrisma } from "./lib/prisma.js";
 import { InMemoryRateLimiter } from "./lib/rateLimiter.js";
+import { createRedisRuntime } from "./lib/redis.js";
 import {
   PrismaChatRepository,
   PrismaCommentaryRepository,
@@ -29,7 +30,15 @@ const matchRepository = new PrismaMatchRepository(prismaClient);
 const predictionRepository = new PrismaPredictionRepository(prismaClient);
 const chatRepository = new PrismaChatRepository(prismaClient);
 const commentaryRepository = new PrismaCommentaryRepository(prismaClient);
-const eventBus = new InMemoryEventBus();
+
+const redisRuntime = env.REDIS_URL ? createRedisRuntime(env.REDIS_URL) : null;
+const eventBus = redisRuntime?.eventBus ?? new InMemoryEventBus();
+const simulatorLock = redisRuntime?.simulatorLock ?? new InMemorySimulatorLock();
+const rateLimiter = redisRuntime?.rateLimiter ?? new InMemoryRateLimiter();
+
+const allowedOrigins = env.CORS_ORIGIN.split(",")
+  .map((origin) => origin.trim())
+  .filter(Boolean);
 
 const commentaryService = new BallCommentaryService({
   repository: commentaryRepository,
@@ -49,7 +58,7 @@ const simulator = new MatchSimulator({
   matches: matchRepository,
   predictions: predictionRepository,
   commentary: commentaryService,
-  lock: new InMemorySimulatorLock(),
+  lock: simulatorLock,
   publisher: eventBus,
   loopOnComplete: true,
 });
@@ -63,14 +72,17 @@ const app = createApp({
   predictions: predictionRepository,
   chat: chatRepository,
   simulator,
-  rateLimiter: new InMemoryRateLimiter(),
+  rateLimiter,
   moderation: new GeminiModerationService({
     apiKey: env.GEMINI_API_KEY,
     model: env.GEMINI_MODEL,
   }),
   askMatch: askMatchService,
   publisher: eventBus,
-  healthProbe: new PrismaHealthProbe(env.DATABASE_URL ? prismaClient : null),
+  healthProbe: new PrismaHealthProbe(
+    env.DATABASE_URL ? prismaClient : null,
+    redisRuntime ? () => redisRuntime.checkHealth() : undefined
+  ),
 });
 
 const server = http.createServer(app);
@@ -80,10 +92,15 @@ const wsHub = new MatchWsHub({
   jwtSecret,
   matches: matchRepository,
   eventBus,
+  allowedOrigins,
 });
 
 server.listen(env.PORT, () => {
-  console.log(`Krikbuzz server listening on http://localhost:${env.PORT}`);
+  const mode = redisRuntime ? "redis" : "in-memory";
+  const aiMode = env.GEMINI_API_KEY ? env.GEMINI_MODEL : "deterministic-fallback";
+  console.log(
+    `Krikbuzz server listening on http://localhost:${env.PORT} (coordination=${mode}, ai=${aiMode})`
+  );
 });
 
 function shutdown(signal: string) {
@@ -91,7 +108,7 @@ function shutdown(signal: string) {
   void simulator
     .stopAll()
     .then(() => wsHub.close())
-    .then(() => eventBus.close())
+    .then(() => (redisRuntime ? redisRuntime.close() : eventBus.close()))
     .finally(() => {
       server.close(async () => {
         await disconnectPrisma();

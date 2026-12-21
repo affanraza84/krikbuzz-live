@@ -49,8 +49,12 @@ export function createApp(options: CreateAppOptions): Express {
     "/api/health",
     async (_req: Request, res: Response<HealthResponse>) => {
       const database = await options.healthProbe.checkDatabase();
-      const status = database === "down" ? "degraded" : "ok";
-      const statusCode = database === "down" ? 503 : 200;
+      const redis = options.healthProbe.checkRedis
+        ? await options.healthProbe.checkRedis()
+        : "unconfigured";
+      const degraded = database === "down" || redis === "down";
+      const status = degraded ? "degraded" : "ok";
+      const statusCode = degraded ? 503 : 200;
 
       res.status(statusCode).json({
         status,
@@ -59,7 +63,7 @@ export function createApp(options: CreateAppOptions): Express {
         uptimeSeconds: Math.floor(process.uptime()),
         checks: {
           database,
-          redis: "unconfigured",
+          redis,
         },
       });
     }

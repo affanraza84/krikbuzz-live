@@ -626,7 +626,10 @@ export class PrismaCommentaryRepository implements CommentaryRepository {
 }
 
 export class PrismaHealthProbe implements HealthProbe {
-  constructor(private readonly prisma: PrismaClient | null) {}
+  constructor(
+    private readonly prisma: PrismaClient | null,
+    private readonly redisCheck?: () => Promise<"up" | "down">
+  ) {}
 
   async checkDatabase(): Promise<"up" | "down" | "unconfigured"> {
     if (!this.prisma) {
@@ -638,5 +641,12 @@ export class PrismaHealthProbe implements HealthProbe {
     } catch {
       return "down";
     }
+  }
+
+  async checkRedis(): Promise<"up" | "down" | "unconfigured"> {
+    if (!this.redisCheck) {
+      return "unconfigured";
+    }
+    return this.redisCheck();
   }
 }
