@@ -26,6 +26,12 @@ export function formatOvers(ballsBowled: number): string {
   return `${completedOvers}.${remainingBalls}`;
 }
 
+export function calculateRunRate(runs: number, ballsBowled: number): number {
+  const safeBalls = Math.max(0, Math.trunc(ballsBowled));
+  if (safeBalls === 0) return 0;
+  return Number(((runs / safeBalls) * 6).toFixed(2));
+}
+
 export function toMatchSummary(row: MatchRow): MatchSummary {
   return {
     id: row.id,
@@ -42,6 +48,7 @@ export function toMatchSummary(row: MatchRow): MatchSummary {
     wickets: row.wickets,
     overs: formatOvers(row.ballsBowled),
     ballsBowled: row.ballsBowled,
+    runRate: calculateRunRate(row.runs, row.ballsBowled),
     targetRuns: row.targetRuns,
     lastSeq: row.lastSeq,
     updatedAt: row.updatedAt.toISOString(),

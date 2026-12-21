@@ -51,7 +51,7 @@ async function seedAdmin() {
 }
 
 async function seedDemoMatch() {
-  const matchId = "match-ind-aus-t20-demo";
+  const matchId = "demo";
 
   const match = await prisma.match.upsert({
     where: { id: matchId },

@@ -52,6 +52,7 @@ export interface MatchSummary {
   wickets: number;
   overs: string;
   ballsBowled: number;
+  runRate: number;
   targetRuns: number | null;
   lastSeq: number;
   updatedAt: string;
@@ -67,11 +68,29 @@ export interface BallEvent {
   runs: number;
   extras: number;
   isWicket: boolean;
+  isLegalDelivery: boolean;
   eventType: BallEventType;
   batsmanName: string;
   bowlerName: string;
   commentary: string | null;
   createdAt: string;
+}
+
+export interface BallsSinceResponse {
+  matchId: string;
+  since: number;
+  lastSeq: number;
+  balls: BallEvent[];
+}
+
+export interface SimulateResponse {
+  matchId: string;
+  action: "start" | "stop" | "step";
+  running: boolean;
+  intervalMs: number | null;
+  lastSeq: number;
+  ball?: BallEvent;
+  match?: MatchSummary;
 }
 
 export interface PredictionRecord {

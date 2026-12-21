@@ -7,7 +7,10 @@ import {
 } from "@krikbuzz/shared";
 import { createApp } from "./app.js";
 import { loadEnv, requireJwtSecret } from "./config/env.js";
+import { MatchSimulator } from "./engine/simulator.js";
+import { InMemorySimulatorLock } from "./lib/coordinator.js";
 import { disconnectPrisma, getPrisma } from "./lib/prisma.js";
+import { InMemoryEventPublisher } from "./lib/publisher.js";
 import {
   PrismaHealthProbe,
   PrismaMatchRepository,
@@ -16,15 +19,23 @@ import {
 
 const env = loadEnv();
 const jwtSecret = requireJwtSecret(env);
-const prisma = env.DATABASE_URL ? getPrisma() : null;
+const prismaClient = getPrisma();
+const matchRepository = new PrismaMatchRepository(prismaClient);
+const simulator = new MatchSimulator({
+  matches: matchRepository,
+  lock: new InMemorySimulatorLock(),
+  publisher: new InMemoryEventPublisher(),
+  loopOnComplete: true,
+});
 
 const app = createApp({
   corsOrigin: env.CORS_ORIGIN,
   jwtSecret,
   jwtExpiresIn: env.JWT_EXPIRES_IN,
-  users: new PrismaUserRepository(getPrisma()),
-  matches: new PrismaMatchRepository(getPrisma()),
-  healthProbe: new PrismaHealthProbe(prisma),
+  users: new PrismaUserRepository(prismaClient),
+  matches: matchRepository,
+  simulator,
+  healthProbe: new PrismaHealthProbe(env.DATABASE_URL ? prismaClient : null),
 });
 
 const server = http.createServer(app);
@@ -79,10 +90,12 @@ server.listen(env.PORT, () => {
 
 function shutdown(signal: string) {
   console.log(`Received ${signal}, shutting down gracefully...`);
-  wss.close(() => {
-    server.close(async () => {
-      await disconnectPrisma();
-      process.exit(0);
+  void simulator.stopAll().finally(() => {
+    wss.close(() => {
+      server.close(async () => {
+        await disconnectPrisma();
+        process.exit(0);
+      });
     });
   });
 }

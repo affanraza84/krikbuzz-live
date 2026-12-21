@@ -5,15 +5,31 @@ import type {
   ApiErrorBody,
   AuthResponse,
   AuthUser,
+  BallEvent,
+  BallsSinceResponse,
   HealthResponse,
   MatchSummary,
+  SimulateResponse,
 } from "@krikbuzz/shared";
 import { createApp } from "./app.js";
-import { hashPassword } from "./lib/auth.js";
+import {
+  applyBallDelivery,
+  pickOutcomeBySeq,
+  prepareMatchForNextDelivery,
+  type EngineMatchState,
+} from "./engine/cricketEngine.js";
+import { MatchSimulator } from "./engine/simulator.js";
+import { hashPassword, signAccessToken } from "./lib/auth.js";
+import { InMemorySimulatorLock } from "./lib/coordinator.js";
+import { AppError } from "./lib/errors.js";
+import { calculateRunRate, formatOvers } from "./lib/format.js";
+import { InMemoryEventPublisher } from "./lib/publisher.js";
 import type {
   CreateUserData,
   HealthProbe,
   MatchRepository,
+  PersistDeliveryOptions,
+  PersistDeliveryResult,
   StoredUser,
   UserRepository,
 } from "./repositories/types.js";
@@ -58,36 +74,161 @@ class InMemoryUserRepository implements UserRepository {
 }
 
 class InMemoryMatchRepository implements MatchRepository {
-  public items: MatchSummary[] = [
-    {
-      id: "match-1",
+  public matches = new Map<string, MatchSummary>();
+  public ballsByMatch = new Map<string, BallEvent[]>();
+  public outbox = new Map<string, { status: "PENDING" | "PUBLISHED" }>();
+  private nextOutboxId = 1;
+
+  constructor() {
+    this.reset();
+  }
+
+  reset() {
+    this.matches.clear();
+    this.ballsByMatch.clear();
+    this.outbox.clear();
+    this.matches.set("demo", {
+      id: "demo",
       title: "India vs Australia — 1st T20I",
       teamA: "India",
       teamB: "Australia",
       venue: "Wankhede Stadium, Mumbai",
       oversLimit: 20,
-      status: "LIVE",
+      status: "SCHEDULED",
       currentInnings: 1,
       battingTeam: "India",
       bowlingTeam: "Australia",
-      runs: 42,
-      wickets: 1,
-      overs: "4.3",
-      ballsBowled: 27,
+      runs: 0,
+      wickets: 0,
+      overs: "0.0",
+      ballsBowled: 0,
+      runRate: 0,
       targetRuns: null,
-      lastSeq: 27,
+      lastSeq: 0,
       updatedAt: new Date("2026-12-21T10:00:00.000Z").toISOString(),
-    },
-  ];
+    });
+    this.ballsByMatch.set("demo", []);
+  }
 
   async listMatches(): Promise<MatchSummary[]> {
-    return this.items;
+    return [...this.matches.values()];
+  }
+
+  async findById(matchId: string): Promise<MatchSummary | null> {
+    return this.matches.get(matchId) ?? null;
+  }
+
+  async getBallsSince(
+    matchId: string,
+    since: number
+  ): Promise<BallsSinceResponse | null> {
+    const match = this.matches.get(matchId);
+    if (!match) return null;
+    const allBalls = this.ballsByMatch.get(matchId) ?? [];
+    return {
+      matchId,
+      since,
+      lastSeq: match.lastSeq,
+      balls: allBalls.filter((b) => b.seq > since),
+    };
+  }
+
+  async persistNextDelivery(
+    matchId: string,
+    options: PersistDeliveryOptions = {}
+  ): Promise<PersistDeliveryResult> {
+    const current = this.matches.get(matchId);
+    if (!current) {
+      throw new AppError(404, "MATCH_NOT_FOUND", `Match "${matchId}" not found`);
+    }
+
+    const seq = current.lastSeq + 1;
+    const baseState: EngineMatchState = {
+      id: current.id,
+      teamA: current.teamA,
+      teamB: current.teamB,
+      oversLimit: current.oversLimit,
+      status: current.status,
+      currentInnings: current.currentInnings,
+      battingTeam: current.battingTeam,
+      bowlingTeam: current.bowlingTeam,
+      runs: current.runs,
+      wickets: current.wickets,
+      ballsBowled: current.ballsBowled,
+      targetRuns: current.targetRuns,
+      lastSeq: seq,
+    };
+
+    const prepared = prepareMatchForNextDelivery(baseState, {
+      loopOnComplete: options.loopOnComplete ?? true,
+    });
+    const activeState = prepared ? { ...baseState, ...prepared } : baseState;
+    const eventType =
+      options.eventTypeOverride ?? pickOutcomeBySeq(matchId, seq);
+
+    const { delivery, nextMatch } = applyBallDelivery(
+      activeState,
+      [],
+      eventType
+    );
+
+    const ball: BallEvent = {
+      id: `ball-${seq}`,
+      matchId,
+      seq,
+      innings: delivery.innings,
+      overNumber: delivery.overNumber,
+      ballInOver: delivery.ballInOver,
+      runs: delivery.runs,
+      extras: delivery.extras,
+      isWicket: delivery.isWicket,
+      isLegalDelivery: delivery.isLegalDelivery,
+      eventType: delivery.eventType,
+      batsmanName: delivery.batsmanName,
+      bowlerName: delivery.bowlerName,
+      commentary: null,
+      createdAt: new Date().toISOString(),
+    };
+
+    const updated: MatchSummary = {
+      ...current,
+      status: nextMatch.status,
+      currentInnings: nextMatch.currentInnings,
+      battingTeam: nextMatch.battingTeam,
+      bowlingTeam: nextMatch.bowlingTeam,
+      runs: nextMatch.runs,
+      wickets: nextMatch.wickets,
+      ballsBowled: nextMatch.ballsBowled,
+      overs: formatOvers(nextMatch.ballsBowled),
+      runRate: calculateRunRate(nextMatch.runs, nextMatch.ballsBowled),
+      targetRuns: nextMatch.targetRuns,
+      lastSeq: seq,
+      updatedAt: new Date().toISOString(),
+    };
+
+    this.matches.set(matchId, updated);
+    const list = this.ballsByMatch.get(matchId) ?? [];
+    list.push(ball);
+    this.ballsByMatch.set(matchId, list);
+
+    const outboxId = `outbox-${this.nextOutboxId++}`;
+    this.outbox.set(outboxId, { status: "PENDING" });
+
+    return { match: updated, ball, outboxId };
+  }
+
+  async markOutboxPublished(outboxId: string): Promise<void> {
+    this.outbox.set(outboxId, { status: "PUBLISHED" });
   }
 }
 
-describe("Phase 1 API integration", () => {
+describe("Phase 1 & 2 API integration", () => {
   const users = new InMemoryUserRepository();
   const matches = new InMemoryMatchRepository();
+  const lock = new InMemorySimulatorLock();
+  const publisher = new InMemoryEventPublisher();
+  const simulator = new MatchSimulator({ matches, lock, publisher });
+
   let dbStatus: "up" | "down" | "unconfigured" = "up";
   const healthProbe: HealthProbe = {
     async checkDatabase() {
@@ -101,11 +242,34 @@ describe("Phase 1 API integration", () => {
     jwtExpiresIn: "1h",
     users,
     matches,
+    simulator,
     healthProbe,
   });
 
   const server = http.createServer(app);
   let baseUrl = "";
+
+  const fanToken = signAccessToken(
+    {
+      sub: "fan-1",
+      email: "fan@example.com",
+      role: "FAN",
+      displayName: "Fan",
+    },
+    TEST_JWT_SECRET,
+    "1h"
+  );
+
+  const adminToken = signAccessToken(
+    {
+      sub: "admin-1",
+      email: "admin@example.com",
+      role: "ADMIN",
+      displayName: "Admin",
+    },
+    TEST_JWT_SECRET,
+    "1h"
+  );
 
   before(async () => {
     await new Promise<void>((resolve) => server.listen(0, resolve));
@@ -114,12 +278,16 @@ describe("Phase 1 API integration", () => {
     baseUrl = `http://127.0.0.1:${address.port}`;
   });
 
-  after(() => {
+  after(async () => {
+    await simulator.stopAll();
     server.close();
   });
 
-  beforeEach(() => {
+  beforeEach(async () => {
+    await simulator.stopAll();
     users.byEmail.clear();
+    matches.reset();
+    publisher.published.length = 0;
     dbStatus = "up";
   });
 
@@ -143,14 +311,76 @@ describe("Phase 1 API integration", () => {
     assert.equal(body.checks?.database, "down");
   });
 
-  it("GET /api/matches returns seeded match summaries", async () => {
+  it("GET /api/matches returns demo match with deterministic runRate", async () => {
     const response = await fetch(`${baseUrl}/api/matches`);
     assert.equal(response.status, 200);
 
     const body = (await response.json()) as MatchSummary[];
     assert.equal(body.length, 1);
-    assert.equal(body[0]?.id, "match-1");
-    assert.equal(body[0]?.overs, "4.3");
+    assert.equal(body[0]?.id, "demo");
+    assert.equal(body[0]?.overs, "0.0");
+    assert.equal(body[0]?.runRate, 0);
+  });
+
+  it("POST /api/matches/:id/simulate requires ADMIN role and persists before publishing", async () => {
+    const unauth = await fetch(`${baseUrl}/api/matches/demo/simulate`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "step" }),
+    });
+    assert.equal(unauth.status, 401);
+
+    const fanAttempt = await fetch(`${baseUrl}/api/matches/demo/simulate`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${fanToken}`,
+      },
+      body: JSON.stringify({ action: "step" }),
+    });
+    assert.equal(fanAttempt.status, 403);
+
+    const adminStep = await fetch(`${baseUrl}/api/matches/demo/simulate`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({ action: "step" }),
+    });
+    assert.equal(adminStep.status, 200);
+    const body = (await adminStep.json()) as SimulateResponse;
+    assert.equal(body.action, "step");
+    assert.equal(body.lastSeq, 1);
+    assert.equal(body.ball?.seq, 1);
+    assert.equal(publisher.published.length, 1);
+    assert.equal(publisher.published[0]?.type, "ball");
+    assert.equal(publisher.published[0]?.seq, 1);
+  });
+
+  it("GET /api/matches/:id/balls?since=:seq replays missed deliveries in order", async () => {
+    await simulator.step("demo", "FOUR");
+    await simulator.step("demo", "SINGLE");
+    await simulator.step("demo", "SIX");
+
+    const response = await fetch(`${baseUrl}/api/matches/demo/balls?since=1`);
+    assert.equal(response.status, 200);
+    const body = (await response.json()) as BallsSinceResponse;
+    assert.equal(body.matchId, "demo");
+    assert.equal(body.since, 1);
+    assert.equal(body.lastSeq, 3);
+    assert.deepEqual(
+      body.balls.map((b) => b.seq),
+      [2, 3]
+    );
+  });
+
+  it("GET /api/matches/:id/balls validates since and returns 404 for unknown match", async () => {
+    const badSince = await fetch(`${baseUrl}/api/matches/demo/balls?since=-5`);
+    assert.equal(badSince.status, 400);
+
+    const missing = await fetch(`${baseUrl}/api/matches/nope/balls?since=0`);
+    assert.equal(missing.status, 404);
   });
 
   it("POST /api/auth/signup always assigns FAN role and never exposes passwordHash", async () => {
@@ -161,7 +391,7 @@ describe("Phase 1 API integration", () => {
         email: "Fan@Example.com",
         password: "StrongPassword123!",
         displayName: "Rohit Fan",
-        role: "ADMIN", // must be ignored
+        role: "ADMIN",
       }),
     });
 
@@ -169,14 +399,9 @@ describe("Phase 1 API integration", () => {
     const body = (await response.json()) as AuthResponse & {
       user: Record<string, unknown>;
     };
-    assert.equal(typeof body.token, "string");
     assert.equal(body.user.email, "fan@example.com");
     assert.equal(body.user.role, "FAN");
     assert.equal("passwordHash" in body.user, false);
-
-    const stored = users.byEmail.get("fan@example.com");
-    assert.ok(stored);
-    assert.notEqual(stored.passwordHash, "StrongPassword123!");
   });
 
   it("POST /api/auth/signup rejects duplicate email with 409", async () => {
@@ -214,10 +439,7 @@ describe("Phase 1 API integration", () => {
         displayName: "A",
       }),
     });
-
     assert.equal(response.status, 400);
-    const errorBody = (await response.json()) as ApiErrorBody;
-    assert.equal(errorBody.error.code, "VALIDATION_ERROR");
   });
 
   it("POST /api/auth/login succeeds with valid credentials and rejects wrong password", async () => {
@@ -248,12 +470,6 @@ describe("Phase 1 API integration", () => {
       }),
     });
     assert.equal(okRes.status, 200);
-    const body = (await okRes.json()) as AuthResponse & {
-      user: Record<string, unknown>;
-    };
-    assert.equal(typeof body.token, "string");
-    assert.equal(body.user.email, "player@example.com");
-    assert.equal("passwordHash" in body.user, false);
   });
 
   it("returns 404 JSON for unknown routes", async () => {

@@ -1,6 +1,7 @@
 import cors from "cors";
 import express, { type Express, type Request, type Response } from "express";
 import type { HealthResponse } from "@krikbuzz/shared";
+import type { MatchSimulator } from "./engine/simulator.js";
 import { errorHandler, notFoundHandler } from "./lib/errors.js";
 import type {
   HealthProbe,
@@ -16,6 +17,7 @@ export interface CreateAppOptions {
   jwtExpiresIn?: string;
   users: UserRepository;
   matches: MatchRepository;
+  simulator: MatchSimulator;
   healthProbe: HealthProbe;
 }
 
@@ -64,6 +66,8 @@ export function createApp(options: CreateAppOptions): Express {
     "/api/matches",
     createMatchesRouter({
       matches: options.matches,
+      simulator: options.simulator,
+      jwtSecret: options.jwtSecret,
     })
   );
 
