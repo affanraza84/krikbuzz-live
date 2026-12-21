@@ -187,7 +187,7 @@ function waitForMessages(ws: WebSocket, count: number, timeoutMs = 3000): Promis
 async function createServerWithHub(
   matches: MatchRepository,
   eventBus: InMemoryEventBus,
-  overrides: { maxReplayBuffer?: number } = {}
+  overrides: { maxReplayBuffer?: number; allowedOrigins?: string[] } = {}
 ) {
   const server = http.createServer();
   const hub = new MatchWsHub({
@@ -214,6 +214,28 @@ async function createServerWithHub(
 }
 
 describe("MatchWsHub real-time delivery & replay", () => {
+  it("rejects unauthorized browser Origin headers with code 1008", async () => {
+    const store = new TestMatchStore();
+    const bus = new InMemoryEventBus();
+    const inst = await createServerWithHub(store, bus, {
+      allowedOrigins: ["https://krikbuzz.example.com"],
+    });
+    const token = makeToken();
+
+    try {
+      const closeCode = await new Promise<number>((resolve) => {
+        const ws = new WebSocket(
+          `${inst.wsUrl}?matchId=demo&since=0&token=${token}`,
+          { headers: { Origin: "https://evil.example.com" } }
+        );
+        ws.on("close", (code) => resolve(code));
+      });
+      assert.equal(closeCode, 1008);
+    } finally {
+      await inst.shutdown();
+    }
+  });
+
   it("rejects unauthenticated WebSocket connections with code 1008", async () => {
     const store = new TestMatchStore();
     const bus = new InMemoryEventBus();

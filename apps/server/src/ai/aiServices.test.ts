@@ -5,6 +5,7 @@ import { AskMatchService, classifyQuestion, computeVerifiedStats } from "./askMa
 import {
   BallCommentaryService,
   buildFallbackCommentary,
+  GeminiCommentaryGenerator,
   validateCommentaryOutput,
 } from "./commentary.js";
 import { GeminiModerationService } from "../lib/moderation.js";
@@ -261,6 +262,79 @@ describe("AskMatchService grounded Q&A", () => {
       const allowed = await mod.moderate("Brilliant bowling spell!");
       assert.equal(allowed.allowed, true);
       assert.equal(allowed.provider, "fallback");
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it("parses valid Gemini API responses for commentary, moderation, and Ask the Match", async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async (_url, init) => {
+      const bodyStr = String(init?.body ?? "");
+      if (bodyStr.includes("Classify whether")) {
+        return new Response(
+          JSON.stringify({
+            candidates: [
+              {
+                content: {
+                  parts: [
+                    { text: JSON.stringify({ allowed: false, reason: "Abusive tone" }) },
+                  ],
+                },
+              },
+            ],
+          }),
+          { status: 200 }
+        );
+      }
+      if (bodyStr.includes("VerifiedFacts")) {
+        return new Response(
+          JSON.stringify({
+            candidates: [
+              {
+                content: {
+                  parts: [{ text: "Rohit Sharma leads with 10 runs off 2 balls." }],
+                },
+              },
+            ],
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [{ text: "Explosive six by Rohit Sharma over long-on!" }],
+              },
+            },
+          ],
+        }),
+        { status: 200 }
+      );
+    }) as typeof fetch;
+
+    try {
+      const commentary = await new GeminiCommentaryGenerator({
+        apiKey: "test-key",
+        model: "gemini-2.0-flash",
+      }).generateLine(SAMPLE_BALLS[1]!, SAMPLE_MATCH);
+      assert.equal(commentary.source, "AI");
+      assert.equal(commentary.text, "Explosive six by Rohit Sharma over long-on!");
+
+      const moderation = await new GeminiModerationService({
+        apiKey: "test-key",
+      }).moderate("Hostile phrase");
+      assert.equal(moderation.provider, "gemini");
+      assert.equal(moderation.allowed, false);
+      assert.equal(moderation.reason, "Abusive tone");
+
+      const ask = await new AskMatchService({
+        apiKey: "test-key",
+      }).answerQuestion(SAMPLE_MATCH, SAMPLE_BALLS, "Who is the top scorer?");
+      assert.equal(ask.answer, "Rohit Sharma leads with 10 runs off 2 balls.");
+      assert.equal(ask.groundedOnSeq, 3);
     } finally {
       globalThis.fetch = originalFetch;
     }
