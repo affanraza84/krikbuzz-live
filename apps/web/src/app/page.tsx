@@ -1,77 +1,166 @@
+"use client";
+
+import Link from "next/link";
+import { useCallback, useEffect, useState } from "react";
+import { motion } from "framer-motion";
 import type { MatchSummary } from "@krikbuzz/shared";
-import { FanEngagementPanel } from "@/components/FanEngagementPanel";
-
-const PHASES = [
-  "Live scoreboard & deterministic ball-by-ball feed",
-  "Native WebSocket streaming with sequence replay",
-  "Over-based predictions & live leaderboard",
-  "Rate-limited fan chat with AI moderation (HTTP 422)",
-  "Non-blocking AI commentary & grounded match assistant",
-];
-
-function EmptyMatchState() {
-  return (
-    <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-8 text-center">
-      <p className="text-sm font-medium uppercase tracking-widest text-emerald-400">
-        Foundation Ready
-      </p>
-      <h2 className="mt-2 text-xl font-semibold text-slate-100">
-        No live matches loaded yet
-      </h2>
-      <p className="mt-2 text-sm text-slate-400">
-        Match data and live WebSocket replay will connect in Phase 2 and Phase 3.
-      </p>
-    </div>
-  );
-}
+import { api } from "@/lib/api";
+import { Badge } from "@/components/ui/Badge";
+import { Button } from "@/components/ui/Button";
+import { Card } from "@/components/ui/Card";
 
 export default function HomePage() {
-  const matches: MatchSummary[] = [];
+  const [matches, setMatches] = useState<MatchSummary[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const loadMatches = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const data = await api.getMatches();
+      setMatches(data);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Failed to load live matches."
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadMatches();
+  }, [loadMatches]);
 
   return (
-    <main className="mx-auto flex min-h-screen max-w-6xl flex-col gap-8 px-4 py-10 sm:px-6 lg:px-8">
-      <header className="flex flex-col gap-4 border-b border-slate-800 pb-6 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <span className="inline-flex items-center rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs font-medium text-emerald-300">
-            India AI Open · Round 2
-          </span>
-          <h1 className="mt-3 text-3xl font-bold tracking-tight text-white sm:text-4xl">
-            Krikbuzz Live
-          </h1>
-          <p className="mt-1 text-sm text-slate-400">
-            Production-grade real-time cricket match centre.
-          </p>
+    <main className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
+      <motion.section
+        initial={{ opacity: 0, y: 12 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.35 }}
+        className="relative overflow-hidden rounded-3xl border border-slate-800/90 bg-gradient-to-br from-slate-900 via-[#0d1526] to-emerald-950/40 p-8 sm:p-12"
+      >
+        <Badge variant="success">India AI Open · Round 2</Badge>
+        <h1 className="mt-4 max-w-2xl text-4xl font-extrabold tracking-tight text-white sm:text-5xl">
+          Every ball. Every sequence.{" "}
+          <span className="text-emerald-400">Zero drift.</span>
+        </h1>
+        <p className="mt-4 max-w-xl text-base text-slate-300">
+          Real-time cricket broadcasting powered by deterministic scoring,
+          native WebSocket sequence replay, live over predictions, AI-moderated
+          fan chat, and grounded match Q&amp;A.
+        </p>
+        <div className="mt-7 flex flex-wrap gap-3">
+          <Link
+            href="/matches/demo"
+            className="inline-flex items-center rounded-xl bg-emerald-500 px-5 py-3 text-sm font-bold text-slate-950 transition hover:bg-emerald-400"
+          >
+            Open Demo Match Centre
+          </Link>
+          <Link
+            href="/signup"
+            className="inline-flex items-center rounded-xl border border-slate-700 bg-slate-900/80 px-5 py-3 text-sm font-semibold text-slate-200 transition hover:border-slate-500 hover:text-white"
+          >
+            Create Fan Account
+          </Link>
         </div>
-        <div className="rounded-xl border border-slate-800 bg-slate-900/80 px-4 py-3 text-xs text-slate-300">
-          Phase 1: Monorepo &amp; Architecture Skeleton
-        </div>
-      </header>
+      </motion.section>
 
-      <section aria-label="Match Centre" className="grid gap-6 lg:grid-cols-3">
-        <div className="lg:col-span-2">
-          {matches.length === 0 ? <EmptyMatchState /> : null}
-        </div>
-        <aside className="rounded-2xl border border-slate-800 bg-slate-900/60 p-6">
-          <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-300">
-            Planned Capabilities
+      <section aria-labelledby="matches-heading" className="mt-12">
+        <div className="flex items-center justify-between gap-4">
+          <h2
+            id="matches-heading"
+            className="text-xl font-bold tracking-tight text-white"
+          >
+            Live &amp; Upcoming Matches
           </h2>
-          <ul className="mt-4 space-y-2.5 text-sm text-slate-400">
-            {PHASES.map((item) => (
-              <li key={item} className="flex items-start gap-2">
-                <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400" />
-                <span>{item}</span>
-              </li>
-            ))}
-          </ul>
-        </aside>
-      </section>
+          <Button variant="secondary" onClick={loadMatches} disabled={loading}>
+            Refresh
+          </Button>
+        </div>
 
-      <FanEngagementPanel
-        matchId="demo"
-        apiBaseUrl={
-          process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000"
-        }
-      />
+        {loading ? (
+          <div className="mt-6 grid gap-5 md:grid-cols-2">
+            {[1, 2].map((key) => (
+              <div
+                key={key}
+                className="h-44 animate-pulse rounded-2xl border border-slate-800 bg-slate-900/50"
+              />
+            ))}
+          </div>
+        ) : error ? (
+          <Card className="mt-6 p-8 text-center">
+            <p className="text-sm font-medium text-rose-400">{error}</p>
+            <Button variant="secondary" onClick={loadMatches} className="mt-4">
+              Try again
+            </Button>
+          </Card>
+        ) : matches.length === 0 ? (
+          <Card className="mt-6 p-10 text-center">
+            <p className="text-sm font-semibold text-slate-200">
+              No matches available yet
+            </p>
+            <p className="mt-1 text-xs text-slate-400">
+              Run the backend seed script to initialize the demo match.
+            </p>
+          </Card>
+        ) : (
+          <div className="mt-6 grid gap-5 md:grid-cols-2">
+            {matches.map((match) => (
+              <Link
+                key={match.id}
+                href={`/matches/${encodeURIComponent(match.id)}`}
+                className="group block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+              >
+                <Card className="p-6 transition group-hover:border-emerald-500/50">
+                  <div className="flex items-center justify-between gap-2">
+                    <Badge
+                      variant={
+                        match.status === "LIVE"
+                          ? "live"
+                          : match.status === "COMPLETED"
+                            ? "neutral"
+                            : "warning"
+                      }
+                    >
+                      {match.status === "LIVE" ? (
+                        <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-rose-400" />
+                      ) : null}
+                      {match.status}
+                    </Badge>
+                    <span className="text-xs text-slate-400">
+                      {match.venue}
+                    </span>
+                  </div>
+
+                  <h3 className="mt-4 text-lg font-bold text-white group-hover:text-emerald-300">
+                    {match.title}
+                  </h3>
+
+                  <div className="mt-4 flex items-end justify-between border-t border-slate-800/80 pt-4">
+                    <div>
+                      <p className="text-xs uppercase tracking-wider text-slate-400">
+                        {match.battingTeam} Batting
+                      </p>
+                      <p className="mt-0.5 text-2xl font-extrabold tabular-nums text-white">
+                        {match.runs}/{match.wickets}
+                        <span className="ml-2 text-sm font-medium text-slate-400">
+                          ({match.overs} ov)
+                        </span>
+                      </p>
+                    </div>
+                    <div className="text-right text-xs text-slate-400">
+                      <p>CRR {match.runRate.toFixed(2)}</p>
+                      <p className="mt-0.5 text-emerald-400">seq #{match.lastSeq}</p>
+                    </div>
+                  </div>
+                </Card>
+              </Link>
+            ))}
+          </div>
+        )}
+      </section>
     </main>
   );
 }
