@@ -6,12 +6,28 @@ import {
   type WsPongMessage,
 } from "@krikbuzz/shared";
 import { createApp } from "./app.js";
-import { loadEnv } from "./config/env.js";
+import { loadEnv, requireJwtSecret } from "./config/env.js";
+import { disconnectPrisma, getPrisma } from "./lib/prisma.js";
+import {
+  PrismaHealthProbe,
+  PrismaMatchRepository,
+  PrismaUserRepository,
+} from "./repositories/prisma.js";
 
 const env = loadEnv();
-const app = createApp({ corsOrigin: env.CORS_ORIGIN });
-const server = http.createServer(app);
+const jwtSecret = requireJwtSecret(env);
+const prisma = env.DATABASE_URL ? getPrisma() : null;
 
+const app = createApp({
+  corsOrigin: env.CORS_ORIGIN,
+  jwtSecret,
+  jwtExpiresIn: env.JWT_EXPIRES_IN,
+  users: new PrismaUserRepository(getPrisma()),
+  matches: new PrismaMatchRepository(getPrisma()),
+  healthProbe: new PrismaHealthProbe(prisma),
+});
+
+const server = http.createServer(app);
 const wss = new WebSocketServer({ server, path: "/ws" });
 
 function sendJson(ws: WebSocket, payload: WsErrorMessage | WsPongMessage) {
@@ -21,7 +37,10 @@ function sendJson(ws: WebSocket, payload: WsErrorMessage | WsPongMessage) {
 }
 
 wss.on("connection", (ws, req) => {
-  const url = new URL(req.url ?? "/ws", `http://${req.headers.host ?? "localhost"}`);
+  const url = new URL(
+    req.url ?? "/ws",
+    `http://${req.headers.host ?? "localhost"}`
+  );
   const parsed = wsQuerySchema.safeParse({
     matchId: url.searchParams.get("matchId"),
     since: url.searchParams.get("since") ?? undefined,
@@ -61,7 +80,8 @@ server.listen(env.PORT, () => {
 function shutdown(signal: string) {
   console.log(`Received ${signal}, shutting down gracefully...`);
   wss.close(() => {
-    server.close(() => {
+    server.close(async () => {
+      await disconnectPrisma();
       process.exit(0);
     });
   });

@@ -26,3 +26,12 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
   }
   return parsed.data;
 }
+
+export function requireJwtSecret(env: AppEnv): string {
+  if (!env.JWT_SECRET || env.JWT_SECRET.length < 16) {
+    throw new Error(
+      "JWT_SECRET environment variable must be set (minimum 16 characters)."
+    );
+  }
+  return env.JWT_SECRET;
+}

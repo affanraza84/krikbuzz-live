@@ -1,14 +1,22 @@
 import cors from "cors";
-import express, {
-  type Express,
-  type NextFunction,
-  type Request,
-  type Response,
-} from "express";
-import type { ApiErrorBody, HealthResponse } from "@krikbuzz/shared";
+import express, { type Express, type Request, type Response } from "express";
+import type { HealthResponse } from "@krikbuzz/shared";
+import { errorHandler, notFoundHandler } from "./lib/errors.js";
+import type {
+  HealthProbe,
+  MatchRepository,
+  UserRepository,
+} from "./repositories/types.js";
+import { createAuthRouter } from "./routes/auth.js";
+import { createMatchesRouter } from "./routes/matches.js";
 
 export interface CreateAppOptions {
   corsOrigin: string;
+  jwtSecret: string;
+  jwtExpiresIn?: string;
+  users: UserRepository;
+  matches: MatchRepository;
+  healthProbe: HealthProbe;
 }
 
 export function createApp(options: CreateAppOptions): Express {
@@ -23,44 +31,44 @@ export function createApp(options: CreateAppOptions): Express {
   );
   app.use(express.json({ limit: "1mb" }));
 
-  app.get("/api/health", (_req: Request, res: Response<HealthResponse>) => {
-    res.status(200).json({
-      status: "ok",
-      service: "krikbuzz-server",
-      timestamp: new Date().toISOString(),
-      uptimeSeconds: Math.floor(process.uptime()),
-      checks: {
-        database: "unconfigured",
-        redis: "unconfigured",
-      },
-    });
-  });
+  app.get(
+    "/api/health",
+    async (_req: Request, res: Response<HealthResponse>) => {
+      const database = await options.healthProbe.checkDatabase();
+      const status = database === "down" ? "degraded" : "ok";
+      const statusCode = database === "down" ? 503 : 200;
 
-  app.use((_req: Request, res: Response<ApiErrorBody>) => {
-    res.status(404).json({
-      error: {
-        code: "NOT_FOUND",
-        message: "Route not found",
-      },
-    });
-  });
-
-  app.use(
-    (
-      err: Error,
-      _req: Request,
-      res: Response<ApiErrorBody>,
-      _next: NextFunction
-    ) => {
-      console.error("[server:error]", err);
-      res.status(500).json({
-        error: {
-          code: "INTERNAL_SERVER_ERROR",
-          message: "An unexpected error occurred",
+      res.status(statusCode).json({
+        status,
+        service: "krikbuzz-server",
+        timestamp: new Date().toISOString(),
+        uptimeSeconds: Math.floor(process.uptime()),
+        checks: {
+          database,
+          redis: "unconfigured",
         },
       });
     }
   );
+
+  app.use(
+    "/api/auth",
+    createAuthRouter({
+      users: options.users,
+      jwtSecret: options.jwtSecret,
+      jwtExpiresIn: options.jwtExpiresIn ?? "7d",
+    })
+  );
+
+  app.use(
+    "/api/matches",
+    createMatchesRouter({
+      matches: options.matches,
+    })
+  );
+
+  app.use(notFoundHandler);
+  app.use(errorHandler);
 
   return app;
 }

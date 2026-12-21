@@ -34,7 +34,7 @@ export const PREDICTION_OPTIONS = [
   "WICKET_IN_OVER",
 ] as const;
 
-export const USER_ROLES = ["USER", "ADMIN"] as const;
+export const USER_ROLES = ["FAN", "ADMIN"] as const;
 
 export const MATCH_STATUSES = [
   "SCHEDULED",
