@@ -1,13 +1,23 @@
 import http from "node:http";
+import { AskMatchService } from "./ai/askMatch.js";
+import {
+  BallCommentaryService,
+  GeminiCommentaryGenerator,
+} from "./ai/commentary.js";
 import { createApp } from "./app.js";
 import { loadEnv, requireJwtSecret } from "./config/env.js";
 import { MatchSimulator } from "./engine/simulator.js";
 import { InMemorySimulatorLock } from "./lib/coordinator.js";
 import { InMemoryEventBus } from "./lib/eventBus.js";
+import { GeminiModerationService } from "./lib/moderation.js";
 import { disconnectPrisma, getPrisma } from "./lib/prisma.js";
+import { InMemoryRateLimiter } from "./lib/rateLimiter.js";
 import {
+  PrismaChatRepository,
+  PrismaCommentaryRepository,
   PrismaHealthProbe,
   PrismaMatchRepository,
+  PrismaPredictionRepository,
   PrismaUserRepository,
 } from "./repositories/prisma.js";
 import { MatchWsHub } from "./ws/wsHub.js";
@@ -16,10 +26,29 @@ const env = loadEnv();
 const jwtSecret = requireJwtSecret(env);
 const prismaClient = getPrisma();
 const matchRepository = new PrismaMatchRepository(prismaClient);
+const predictionRepository = new PrismaPredictionRepository(prismaClient);
+const chatRepository = new PrismaChatRepository(prismaClient);
+const commentaryRepository = new PrismaCommentaryRepository(prismaClient);
 const eventBus = new InMemoryEventBus();
+
+const commentaryService = new BallCommentaryService({
+  repository: commentaryRepository,
+  generator: new GeminiCommentaryGenerator({
+    apiKey: env.GEMINI_API_KEY,
+    model: env.GEMINI_MODEL,
+  }),
+  publisher: eventBus,
+});
+
+const askMatchService = new AskMatchService({
+  apiKey: env.GEMINI_API_KEY,
+  model: env.GEMINI_MODEL,
+});
 
 const simulator = new MatchSimulator({
   matches: matchRepository,
+  predictions: predictionRepository,
+  commentary: commentaryService,
   lock: new InMemorySimulatorLock(),
   publisher: eventBus,
   loopOnComplete: true,
@@ -31,7 +60,16 @@ const app = createApp({
   jwtExpiresIn: env.JWT_EXPIRES_IN,
   users: new PrismaUserRepository(prismaClient),
   matches: matchRepository,
+  predictions: predictionRepository,
+  chat: chatRepository,
   simulator,
+  rateLimiter: new InMemoryRateLimiter(),
+  moderation: new GeminiModerationService({
+    apiKey: env.GEMINI_API_KEY,
+    model: env.GEMINI_MODEL,
+  }),
+  askMatch: askMatchService,
+  publisher: eventBus,
   healthProbe: new PrismaHealthProbe(env.DATABASE_URL ? prismaClient : null),
 });
 

@@ -1,10 +1,14 @@
 import type { WsBallMessage } from "@krikbuzz/shared";
-import type { MatchEventPublisher } from "./publisher.js";
+import type { BroadcastEvent, MatchEventPublisher } from "./publisher.js";
 
-export type MatchEventHandler = (message: WsBallMessage) => void;
+export type MatchEventHandler = (message: BroadcastEvent) => void;
 
 export interface EventBus extends MatchEventPublisher {
-  subscribe(matchId: string, handler: MatchEventHandler): Promise<() => Promise<void>>;
+  publishEvent(message: BroadcastEvent): Promise<void>;
+  subscribe(
+    matchId: string,
+    handler: MatchEventHandler
+  ): Promise<() => Promise<void>>;
   close(): Promise<void>;
 }
 
@@ -16,6 +20,10 @@ export class InMemoryEventBus implements EventBus {
   private readonly channels = new Map<string, Set<MatchEventHandler>>();
 
   async publishBall(message: WsBallMessage): Promise<void> {
+    await this.publishEvent(message);
+  }
+
+  async publishEvent(message: BroadcastEvent): Promise<void> {
     const handlers = this.channels.get(message.matchId);
     if (!handlers || handlers.size === 0) return;
 
@@ -54,7 +62,10 @@ export interface RedisPubSubClient {
   publish(channel: string, message: string): Promise<number>;
   subscribe(channel: string): Promise<unknown>;
   unsubscribe(channel: string): Promise<unknown>;
-  on(event: "message", listener: (channel: string, message: string) => void): unknown;
+  on(
+    event: "message",
+    listener: (channel: string, message: string) => void
+  ): unknown;
   quit(): Promise<unknown>;
 }
 
@@ -65,7 +76,7 @@ export function matchChannelName(matchId: string): string {
 /**
  * Horizontally scalable Redis Pub/Sub EventBus.
  * Uses dedicated publisher and subscriber connections so multiple apps/server
- * instances broadcast every persisted ball event to their local WS clients.
+ * instances broadcast every persisted ball, chat, and leaderboard event.
  */
 export class RedisEventBus implements EventBus {
   private readonly handlersByChannel = new Map<string, Set<MatchEventHandler>>();
@@ -79,20 +90,32 @@ export class RedisEventBus implements EventBus {
       if (!handlers || handlers.size === 0) return;
 
       try {
-        const parsed = JSON.parse(raw) as WsBallMessage;
-        if (parsed.type !== "ball" || typeof parsed.seq !== "number") {
+        const parsed = JSON.parse(raw) as BroadcastEvent;
+        if (
+          parsed.type !== "ball" &&
+          parsed.type !== "commentary" &&
+          parsed.type !== "chat" &&
+          parsed.type !== "leaderboard"
+        ) {
           return;
         }
         for (const handler of [...handlers]) {
           handler(parsed);
         }
       } catch (error) {
-        console.error(`[event-bus:redis] Failed to parse message on ${channel}:`, error);
+        console.error(
+          `[event-bus:redis] Failed to parse message on ${channel}:`,
+          error
+        );
       }
     });
   }
 
   async publishBall(message: WsBallMessage): Promise<void> {
+    await this.publishEvent(message);
+  }
+
+  async publishEvent(message: BroadcastEvent): Promise<void> {
     const channel = matchChannelName(message.matchId);
     await this.publisher.publish(channel, JSON.stringify(message));
   }

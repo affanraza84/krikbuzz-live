@@ -32,11 +32,13 @@ describe("shared validation schemas", () => {
 
   it("validates allowed prediction options", () => {
     const parsed = createPredictionSchema.parse({
+      innings: 1,
       overNumber: 3,
-      option: "WICKET_IN_OVER",
+      option: "RUNS_6_10",
     });
+    assert.equal(parsed.innings, 1);
     assert.equal(parsed.overNumber, 3);
-    assert.equal(parsed.option, "WICKET_IN_OVER");
+    assert.equal(parsed.option, "RUNS_6_10");
   });
 
   it("rejects empty or whitespace-only chat messages", () => {

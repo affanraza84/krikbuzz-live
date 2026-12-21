@@ -8,6 +8,7 @@ import {
 } from "@krikbuzz/shared";
 import { verifyAccessToken, type JwtClaims } from "../lib/auth.js";
 import type { EventBus } from "../lib/eventBus.js";
+import type { BroadcastEvent } from "../lib/publisher.js";
 import type { MatchRepository } from "../repositories/types.js";
 
 export const DEFAULT_HEARTBEAT_INTERVAL_MS = 30_000;
@@ -178,12 +179,48 @@ export class MatchWsHub {
     }
   }
 
-  private handleLiveEvent(matchId: string, message: WsBallMessage): void {
+  private enqueueRawEvent(client: ClientSession, message: BroadcastEvent): void {
+    if (client.closed) return;
+    client.writeQueue = client.writeQueue
+      .then(
+        () =>
+          new Promise<void>((resolve) => {
+            if (client.closed || client.ws.readyState !== WebSocket.OPEN) {
+              resolve();
+              return;
+            }
+            if (client.ws.bufferedAmount > this.maxBufferedBytes) {
+              sendImmediate(client.ws, {
+                type: "error",
+                code: "SLOW_CONSUMER",
+                message: "WebSocket buffer exceeded; closing slow connection",
+              });
+              this.cleanupClient(client);
+              client.ws.close(1013, "Slow consumer");
+              resolve();
+              return;
+            }
+            client.ws.send(JSON.stringify(message), () => {
+              resolve();
+            });
+          })
+      )
+      .catch(() => {
+        // Keep queue chain healthy even if a send fails during disconnect.
+      });
+  }
+
+  private handleLiveEvent(matchId: string, message: BroadcastEvent): void {
     const clients = this.clientsByMatch.get(matchId);
     if (!clients || clients.size === 0) return;
 
     for (const client of [...clients]) {
       if (client.closed) continue;
+
+      if (message.type !== "ball") {
+        this.enqueueRawEvent(client, message);
+        continue;
+      }
 
       if (client.replaying) {
         if (client.replayBuffer.length >= this.maxReplayBuffer) {

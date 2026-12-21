@@ -27,12 +27,16 @@ export const BALL_EVENT_TYPES = [
 ] as const;
 
 export const PREDICTION_OPTIONS = [
-  "0-4_RUNS",
-  "5-8_RUNS",
-  "9-12_RUNS",
-  "13+_RUNS",
-  "WICKET_IN_OVER",
+  "RUNS_0_5",
+  "RUNS_6_10",
+  "RUNS_11_PLUS",
 ] as const;
+
+export const PREDICTION_BUCKET_LABELS = {
+  RUNS_0_5: "0-5 runs",
+  RUNS_6_10: "6-10 runs",
+  RUNS_11_PLUS: "11+ runs",
+} as const;
 
 export const USER_ROLES = ["FAN", "ADMIN"] as const;
 

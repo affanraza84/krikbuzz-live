@@ -1,4 +1,5 @@
 import type { MatchSummary } from "@krikbuzz/shared";
+import { FanEngagementPanel } from "@/components/FanEngagementPanel";
 
 const PHASES = [
   "Live scoreboard & deterministic ball-by-ball feed",
@@ -64,6 +65,13 @@ export default function HomePage() {
           </ul>
         </aside>
       </section>
+
+      <FanEngagementPanel
+        matchId="demo"
+        apiBaseUrl={
+          process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000"
+        }
+      />
     </main>
   );
 }

@@ -22,6 +22,7 @@ export const wsQuerySchema = z.object({
 });
 
 export const createPredictionSchema = z.object({
+  innings: z.number().int().min(1).max(2).default(1),
   overNumber: z.number().int().min(1).max(50),
   option: z.enum(PREDICTION_OPTIONS),
 });

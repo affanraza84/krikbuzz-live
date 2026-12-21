@@ -1,11 +1,13 @@
 import crypto from "node:crypto";
 import type { BallEventType, WsBallMessage } from "@krikbuzz/shared";
+import type { BallCommentaryService } from "../ai/commentary.js";
 import type { SimulatorLock } from "../lib/coordinator.js";
 import { AppError } from "../lib/errors.js";
 import type { MatchEventPublisher } from "../lib/publisher.js";
 import type {
   MatchRepository,
   PersistDeliveryResult,
+  PredictionRepository,
 } from "../repositories/types.js";
 
 export const DEFAULT_SIMULATION_INTERVAL_MS = 2500;
@@ -29,6 +31,8 @@ export interface MatchSimulatorOptions {
   matches: MatchRepository;
   lock: SimulatorLock;
   publisher: MatchEventPublisher;
+  predictions?: PredictionRepository;
+  commentary?: BallCommentaryService;
   ownerId?: string;
   lockTtlMs?: number;
   loopOnComplete?: boolean;
@@ -91,6 +95,31 @@ export class MatchSimulator {
 
       await this.options.publisher.publishBall(message);
       await this.options.matches.markOutboxPublished(result.outboxId);
+
+      // Fire-and-forget async AI commentary strictly AFTER ball persistence & broadcast.
+      if (this.options.commentary) {
+        this.options.commentary.enqueue(result.match, result.ball);
+      }
+
+      // Settle predictions idempotently after the 6th legal delivery of an over.
+      if (
+        this.options.predictions &&
+        result.ball.isLegalDelivery &&
+        result.ball.ballInOver === 6
+      ) {
+        const settled = await this.options.predictions.settleOver(
+          matchId,
+          result.ball.innings,
+          result.ball.overNumber
+        );
+        if (settled.settledCount > 0 && this.options.publisher.publishEvent) {
+          await this.options.publisher.publishEvent({
+            type: "leaderboard",
+            matchId,
+            data: settled.leaderboard,
+          });
+        }
+      }
 
       return result;
     })();

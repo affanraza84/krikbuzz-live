@@ -39,11 +39,9 @@ enum BallEventType {
 }
 
 enum PredictionOption {
-  RUNS_0_4
-  RUNS_5_8
-  RUNS_9_12
-  RUNS_13_PLUS
-  WICKET_IN_OVER
+  RUNS_0_5
+  RUNS_6_10
+  RUNS_11_PLUS
 }
 
 enum ModerationStatus {

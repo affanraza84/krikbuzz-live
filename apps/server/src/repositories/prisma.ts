@@ -3,7 +3,10 @@ import type {
   AuthUser,
   BallEvent,
   BallsSinceResponse,
+  ChatMessage,
+  LeaderboardEntry,
   MatchSummary,
+  PredictionRecord,
   WsBallMessage,
 } from "@krikbuzz/shared";
 import {
@@ -12,14 +15,23 @@ import {
   prepareMatchForNextDelivery,
   type EngineMatchState,
 } from "../engine/cricketEngine.js";
+import { scorePrediction } from "../engine/predictionScoring.js";
 import { AppError } from "../lib/errors.js";
 import { toMatchSummary } from "../lib/format.js";
 import type {
+  ChatRepository,
+  CommentaryRecord,
+  CommentaryRepository,
+  CreateChatMessageData,
+  CreateCommentaryData,
+  CreatePredictionData,
   CreateUserData,
   HealthProbe,
   MatchRepository,
   PersistDeliveryOptions,
   PersistDeliveryResult,
+  PredictionRepository,
+  SettleOverResult,
   StoredUser,
   UserRepository,
 } from "./types.js";
@@ -114,6 +126,18 @@ export class PrismaMatchRepository implements MatchRepository {
       select: MATCH_SELECT,
     });
     return row ? toMatchSummary(row) : null;
+  }
+
+  async hasAnyBallInOver(
+    matchId: string,
+    innings: number,
+    overNumber: number
+  ): Promise<boolean> {
+    const found = await this.prisma.ball.findFirst({
+      where: { matchId, innings, overNumber },
+      select: { id: true },
+    });
+    return Boolean(found);
   }
 
   async getBallsSince(
@@ -326,6 +350,278 @@ export class PrismaMatchRepository implements MatchRepository {
         attempts: { increment: 1 },
       },
     });
+  }
+}
+
+export class PrismaPredictionRepository implements PredictionRepository {
+  constructor(private readonly prisma: PrismaClient) {}
+
+  async createPrediction(
+    data: CreatePredictionData
+  ): Promise<PredictionRecord> {
+    try {
+      const created = await this.prisma.prediction.create({
+        data: {
+          matchId: data.matchId,
+          userId: data.userId,
+          innings: data.innings,
+          overNumber: data.overNumber,
+          option: data.option,
+        },
+      });
+
+      return {
+        id: created.id,
+        matchId: created.matchId,
+        userId: created.userId,
+        innings: created.innings,
+        overNumber: created.overNumber,
+        option: created.option,
+        isCorrect: null,
+        pointsAwarded: 0,
+        createdAt: created.createdAt.toISOString(),
+      };
+    } catch (error) {
+      if (
+        typeof error === "object" &&
+        error !== null &&
+        "code" in error &&
+        (error as { code?: unknown }).code === "P2002"
+      ) {
+        throw new AppError(
+          409,
+          "DUPLICATE_PREDICTION",
+          "You have already submitted a prediction for this over"
+        );
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * Transactional and idempotent settlement for a completed over (6 legal balls).
+   * Re-running settlement safely skips predictions that already have a PredictionResult.
+   */
+  async settleOver(
+    matchId: string,
+    innings: number,
+    overNumber: number
+  ): Promise<SettleOverResult> {
+    return this.prisma.$transaction(async (tx) => {
+      const balls = await tx.ball.findMany({
+        where: { matchId, innings, overNumber },
+        select: {
+          runs: true,
+          extras: true,
+          isWicket: true,
+          isLegalDelivery: true,
+        },
+      });
+
+      const legalBalls = balls.filter((b) => b.isLegalDelivery).length;
+      if (legalBalls < 6) {
+        const leaderboard = await this.computeLeaderboard(tx, matchId);
+        return {
+          settledCount: 0,
+          actualRuns: balls.reduce((sum, b) => sum + b.runs + b.extras, 0),
+          actualWickets: balls.filter((b) => b.isWicket).length,
+          leaderboard,
+        };
+      }
+
+      const actualRuns = balls.reduce((sum, b) => sum + b.runs + b.extras, 0);
+      const actualWickets = balls.filter((b) => b.isWicket).length;
+
+      const unsettled = await tx.prediction.findMany({
+        where: {
+          matchId,
+          innings,
+          overNumber,
+          result: { is: null },
+        },
+        select: { id: true, userId: true, option: true },
+      });
+
+      if (unsettled.length > 0) {
+        await tx.predictionResult.createMany({
+          data: unsettled.map((pred) => {
+            const scored = scorePrediction(pred.option, actualRuns);
+            return {
+              predictionId: pred.id,
+              matchId,
+              userId: pred.userId,
+              innings,
+              overNumber,
+              isCorrect: scored.isCorrect,
+              pointsAwarded: scored.pointsAwarded,
+              actualRuns,
+              actualWickets,
+            };
+          }),
+          skipDuplicates: true,
+        });
+      }
+
+      const leaderboard = await this.computeLeaderboard(tx, matchId);
+      return {
+        settledCount: unsettled.length,
+        actualRuns,
+        actualWickets,
+        leaderboard,
+      };
+    });
+  }
+
+  async getLeaderboard(matchId: string): Promise<LeaderboardEntry[]> {
+    return this.computeLeaderboard(this.prisma, matchId);
+  }
+
+  private async computeLeaderboard(
+    client: Pick<PrismaClient, "predictionResult">,
+    matchId: string
+  ): Promise<LeaderboardEntry[]> {
+    const results = await client.predictionResult.findMany({
+      where: { matchId },
+      select: {
+        userId: true,
+        isCorrect: true,
+        pointsAwarded: true,
+        user: { select: { displayName: true } },
+      },
+    });
+
+    const totals = new Map<
+      string,
+      {
+        userId: string;
+        displayName: string;
+        totalPoints: number;
+        correctPredictions: number;
+        totalPredictions: number;
+      }
+    >();
+
+    for (const row of results) {
+      const existing = totals.get(row.userId) ?? {
+        userId: row.userId,
+        displayName: row.user.displayName,
+        totalPoints: 0,
+        correctPredictions: 0,
+        totalPredictions: 0,
+      };
+      existing.totalPoints += row.pointsAwarded;
+      existing.correctPredictions += row.isCorrect ? 1 : 0;
+      existing.totalPredictions += 1;
+      totals.set(row.userId, existing);
+    }
+
+    return [...totals.values()]
+      .sort(
+        (a, b) =>
+          b.totalPoints - a.totalPoints ||
+          b.correctPredictions - a.correctPredictions ||
+          a.displayName.localeCompare(b.displayName)
+      )
+      .map((entry, idx) => ({
+        rank: idx + 1,
+        ...entry,
+      }));
+  }
+}
+
+export class PrismaChatRepository implements ChatRepository {
+  constructor(private readonly prisma: PrismaClient) {}
+
+  async createApprovedMessage(
+    data: CreateChatMessageData
+  ): Promise<ChatMessage> {
+    const created = await this.prisma.chatMessage.create({
+      data: {
+        matchId: data.matchId,
+        userId: data.userId,
+        content: data.content,
+        moderationStatus: "ALLOWED",
+      },
+      include: {
+        user: { select: { displayName: true } },
+      },
+    });
+
+    return {
+      id: created.id,
+      matchId: created.matchId,
+      userId: created.userId,
+      displayName: created.user.displayName,
+      content: created.content,
+      createdAt: created.createdAt.toISOString(),
+    };
+  }
+}
+
+export class PrismaCommentaryRepository implements CommentaryRepository {
+  constructor(private readonly prisma: PrismaClient) {}
+
+  async findByBallId(ballId: string): Promise<CommentaryRecord | null> {
+    const row = await this.prisma.commentary.findUnique({
+      where: { ballId },
+    });
+    if (!row) return null;
+    return {
+      id: row.id,
+      matchId: row.matchId,
+      ballId: row.ballId,
+      seq: row.seq,
+      text: row.text,
+      source: row.source,
+      model: row.model,
+      createdAt: row.createdAt.toISOString(),
+    };
+  }
+
+  async saveIfAbsent(
+    data: CreateCommentaryData
+  ): Promise<{ record: CommentaryRecord; created: boolean }> {
+    const existing = await this.findByBallId(data.ballId);
+    if (existing) {
+      return { record: existing, created: false };
+    }
+
+    try {
+      const created = await this.prisma.commentary.create({
+        data: {
+          matchId: data.matchId,
+          ballId: data.ballId,
+          seq: data.seq,
+          text: data.text,
+          source: data.source,
+          model: data.model,
+        },
+      });
+      return {
+        created: true,
+        record: {
+          id: created.id,
+          matchId: created.matchId,
+          ballId: created.ballId,
+          seq: created.seq,
+          text: created.text,
+          source: created.source,
+          model: created.model,
+          createdAt: created.createdAt.toISOString(),
+        },
+      };
+    } catch (error) {
+      if (
+        typeof error === "object" &&
+        error !== null &&
+        "code" in error &&
+        (error as { code?: unknown }).code === "P2002"
+      ) {
+        const racer = await this.findByBallId(data.ballId);
+        if (racer) return { record: racer, created: false };
+      }
+      throw error;
+    }
   }
 }
 

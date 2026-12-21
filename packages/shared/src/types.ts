@@ -97,6 +97,7 @@ export interface PredictionRecord {
   id: string;
   matchId: string;
   userId: string;
+  innings: number;
   overNumber: number;
   option: PredictionOption;
   isCorrect: boolean | null;

@@ -3,7 +3,11 @@ import type {
   BallEvent,
   BallEventType,
   BallsSinceResponse,
+  ChatMessage,
+  LeaderboardEntry,
   MatchSummary,
+  PredictionOption,
+  PredictionRecord,
   UserRole,
 } from "@krikbuzz/shared";
 
@@ -38,6 +42,11 @@ export interface PersistDeliveryResult {
 export interface MatchRepository {
   listMatches(): Promise<MatchSummary[]>;
   findById(matchId: string): Promise<MatchSummary | null>;
+  hasAnyBallInOver?(
+    matchId: string,
+    innings: number,
+    overNumber: number
+  ): Promise<boolean>;
   getBallsSince(
     matchId: string,
     since: number
@@ -47,6 +56,69 @@ export interface MatchRepository {
     options?: PersistDeliveryOptions
   ): Promise<PersistDeliveryResult>;
   markOutboxPublished(outboxId: string): Promise<void>;
+}
+
+export interface CreatePredictionData {
+  matchId: string;
+  userId: string;
+  innings: number;
+  overNumber: number;
+  option: PredictionOption;
+}
+
+export interface SettleOverResult {
+  settledCount: number;
+  actualRuns: number;
+  actualWickets: number;
+  leaderboard: LeaderboardEntry[];
+}
+
+export interface PredictionRepository {
+  createPrediction(data: CreatePredictionData): Promise<PredictionRecord>;
+  settleOver(
+    matchId: string,
+    innings: number,
+    overNumber: number
+  ): Promise<SettleOverResult>;
+  getLeaderboard(matchId: string): Promise<LeaderboardEntry[]>;
+}
+
+export interface CreateChatMessageData {
+  matchId: string;
+  userId: string;
+  content: string;
+}
+
+export interface ChatRepository {
+  createApprovedMessage(data: CreateChatMessageData): Promise<ChatMessage>;
+}
+
+export interface CreateCommentaryData {
+  matchId: string;
+  ballId: string;
+  seq: number;
+  text: string;
+  source: "AI" | "FALLBACK";
+  model: string | null;
+}
+
+export interface CommentaryRecord {
+  id: string;
+  matchId: string;
+  ballId: string;
+  seq: number;
+  text: string;
+  source: "AI" | "FALLBACK";
+  model: string | null;
+  createdAt: string;
+}
+
+export interface CommentaryRepository {
+  findByBallId(ballId: string): Promise<CommentaryRecord | null>;
+  saveIfAbsent(data: CreateCommentaryData): Promise<{
+    record: CommentaryRecord;
+    created: boolean;
+  }>;
 }
 
 export interface HealthProbe {
