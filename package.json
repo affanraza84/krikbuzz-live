@@ -10,6 +10,10 @@
     "dev:web": "pnpm --filter @krikbuzz/web dev",
     "dev:server": "pnpm --filter @krikbuzz/server dev",
     "build": "pnpm --filter @krikbuzz/shared build && pnpm --filter @krikbuzz/server build && pnpm --filter @krikbuzz/web build",
+    "build:server": "pnpm --filter @krikbuzz/shared build && pnpm --filter @krikbuzz/server build",
+    "build:web": "pnpm --filter @krikbuzz/shared build && pnpm --filter @krikbuzz/web build",
+    "start:server": "pnpm --filter @krikbuzz/server start",
+    "start:web": "pnpm --filter @krikbuzz/web start",
     "typecheck": "pnpm --filter @krikbuzz/shared typecheck && pnpm --filter @krikbuzz/server typecheck && pnpm --filter @krikbuzz/web typecheck",
     "lint": "eslint .",
     "test": "pnpm --filter @krikbuzz/shared test && pnpm --filter @krikbuzz/server test"

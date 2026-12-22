@@ -95,11 +95,11 @@ const wsHub = new MatchWsHub({
   allowedOrigins,
 });
 
-server.listen(env.PORT, () => {
+server.listen(env.PORT, "0.0.0.0", () => {
   const mode = redisRuntime ? "redis" : "in-memory";
   const aiMode = env.GEMINI_API_KEY ? env.GEMINI_MODEL : "deterministic-fallback";
   console.log(
-    `Krikbuzz server listening on http://localhost:${env.PORT} (coordination=${mode}, ai=${aiMode})`
+    `Krikbuzz server listening on http://0.0.0.0:${env.PORT} (coordination=${mode}, ai=${aiMode})`
   );
 });
 
