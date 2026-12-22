@@ -5,6 +5,7 @@
     "buildCommand": "pnpm install --frozen-lockfile && pnpm --filter @krikbuzz/shared build && pnpm --filter @krikbuzz/server build"
   },
   "deploy": {
+    "preDeployCommand": "pnpm --filter @krikbuzz/server prisma:migrate",
     "startCommand": "pnpm --filter @krikbuzz/server start",
     "healthcheckPath": "/api/health",
     "healthcheckTimeout": 30,
