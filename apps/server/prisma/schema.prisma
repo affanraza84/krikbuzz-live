@@ -35,6 +35,8 @@ enum BallEventType {
   SIX
   WIDE
   NO_BALL
+  BYE
+  LEG_BYE
   WICKET
 }
 

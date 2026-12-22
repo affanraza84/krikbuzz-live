@@ -47,7 +47,7 @@ export class GeminiModerationService implements ModerationService {
 
   constructor(private readonly options: GeminiModerationOptions = {}) {
     this.fallback = options.fallback ?? new DeterministicModerationService();
-    this.model = options.model ?? "gemini-2.0-flash";
+    this.model = options.model ?? "gemini-3.8-flash";
     this.timeoutMs = options.timeoutMs ?? 4000;
   }
 

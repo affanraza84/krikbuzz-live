@@ -32,8 +32,14 @@ export function createRedisRuntime(redisUrl: string): RedisRuntime {
   const subClient = new Redis(redisUrl, options);
 
   const attachErrorLogger = (label: string, client: Redis) => {
+    let lastLoggedAt = 0;
     client.on("error", (err) => {
-      console.error(`[redis:${label}]`, err.message);
+      const now = Date.now();
+      if (now - lastLoggedAt < 10_000) return;
+      lastLoggedAt = now;
+      const detail =
+        (err as { code?: string }).code || err.message || String(err);
+      console.error(`[redis:${label}] ${detail}`);
     });
   };
 
@@ -81,11 +87,22 @@ export function createRedisRuntime(redisUrl: string): RedisRuntime {
     simulatorLock,
     rateLimiter,
     async checkHealth() {
+      if (commandClient.status !== "ready") {
+        return "down";
+      }
+      let timer: NodeJS.Timeout | undefined;
       try {
-        const pong = await commandClient.ping();
+        const pong = await Promise.race([
+          commandClient.ping(),
+          new Promise<string>((_, reject) => {
+            timer = setTimeout(() => reject(new Error("timeout")), 1500);
+          }),
+        ]);
         return pong === "PONG" ? "up" : "down";
       } catch {
         return "down";
+      } finally {
+        if (timer) clearTimeout(timer);
       }
     },
     async close() {

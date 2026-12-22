@@ -65,6 +65,10 @@ export function buildFallbackCommentary(
       return `Wide ball from ${ball.bowlerName}; 1 extra added (${overLabel}). ${score}.`;
     case "NO_BALL":
       return `No-ball called against ${ball.bowlerName}; 1 extra added (${overLabel}). ${score}.`;
+    case "BYE":
+      return `Bye taken off ${ball.bowlerName}; 1 extra added to the team total (${overLabel}). ${score}.`;
+    case "LEG_BYE":
+      return `Leg bye off ${ball.batsmanName} from ${ball.bowlerName}; 1 extra added (${overLabel}). ${score}.`;
     case "DOUBLE":
       return `Two runs taken by ${ball.batsmanName} off ${ball.bowlerName} (${overLabel}). ${score}.`;
     case "TRIPLE":
@@ -95,7 +99,7 @@ export class GeminiCommentaryGenerator implements CommentaryGenerator {
   private readonly timeoutMs: number;
 
   constructor(private readonly options: GeminiCommentaryOptions = {}) {
-    this.model = options.model ?? "gemini-2.0-flash";
+    this.model = options.model ?? "gemini-3.8-flash";
     this.timeoutMs = options.timeoutMs ?? 4000;
   }
 

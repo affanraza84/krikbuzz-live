@@ -22,6 +22,10 @@ function eventBadgeStyle(eventType: BallEvent["eventType"]): {
       return { label: "WD", className: "bg-amber-500/90 text-slate-950" };
     case "NO_BALL":
       return { label: "NB", className: "bg-amber-500/90 text-slate-950" };
+    case "BYE":
+      return { label: "B", className: "bg-cyan-600 text-white" };
+    case "LEG_BYE":
+      return { label: "LB", className: "bg-cyan-500 text-slate-950" };
     case "DOT":
       return { label: "•", className: "bg-slate-700 text-slate-200" };
     case "SINGLE":

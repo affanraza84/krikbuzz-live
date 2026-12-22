@@ -221,6 +221,25 @@ describe("cricketEngine scoring rules", () => {
     assert.equal(noBall.nextMatch.ballsBowled, 2);
   });
 
+  it("handles BYE and LEG_BYE as legal deliveries with extras and 0 batter runs", () => {
+    let state = createBaseState({ runs: 10, ballsBowled: 2 });
+
+    const bye = applyBallDelivery(state, SAMPLE_PLAYERS, "BYE");
+    assert.equal(bye.delivery.runs, 0);
+    assert.equal(bye.delivery.extras, 1);
+    assert.equal(bye.delivery.isLegalDelivery, true);
+    assert.equal(bye.nextMatch.runs, 11);
+    assert.equal(bye.nextMatch.ballsBowled, 3);
+    state = { ...state, ...bye.nextMatch };
+
+    const legBye = applyBallDelivery(state, SAMPLE_PLAYERS, "LEG_BYE");
+    assert.equal(legBye.delivery.runs, 0);
+    assert.equal(legBye.delivery.extras, 1);
+    assert.equal(legBye.delivery.isLegalDelivery, true);
+    assert.equal(legBye.nextMatch.runs, 12);
+    assert.equal(legBye.nextMatch.ballsBowled, 4);
+  });
+
   it("calculates run rate deterministically", () => {
     assert.equal(calculateRunRate(0, 0), 0);
     assert.equal(calculateRunRate(12, 6), 12);

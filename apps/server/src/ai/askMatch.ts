@@ -268,7 +268,7 @@ export class AskMatchService {
   private readonly timeoutMs: number;
 
   constructor(private readonly options: AskMatchServiceOptions = {}) {
-    this.model = options.model ?? "gemini-2.0-flash";
+    this.model = options.model ?? "gemini-3.8-flash";
     this.timeoutMs = options.timeoutMs ?? 4500;
   }
 

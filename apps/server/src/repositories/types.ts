@@ -123,4 +123,5 @@ export interface CommentaryRepository {
 
 export interface HealthProbe {
   checkDatabase(): Promise<"up" | "down" | "unconfigured">;
+  checkRedis?(): Promise<"up" | "down" | "unconfigured">;
 }

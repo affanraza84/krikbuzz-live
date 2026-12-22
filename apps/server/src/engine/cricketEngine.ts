@@ -78,6 +78,8 @@ const OUTCOME_RULES: readonly OutcomeRule[] = [
   { eventType: "SIX", batRuns: 6, extras: 0, isWicket: false, isLegalDelivery: true, weight: 6 },
   { eventType: "WIDE", batRuns: 0, extras: 1, isWicket: false, isLegalDelivery: false, weight: 4 },
   { eventType: "NO_BALL", batRuns: 0, extras: 1, isWicket: false, isLegalDelivery: false, weight: 3 },
+  { eventType: "BYE", batRuns: 0, extras: 1, isWicket: false, isLegalDelivery: true, weight: 2 },
+  { eventType: "LEG_BYE", batRuns: 0, extras: 1, isWicket: false, isLegalDelivery: true, weight: 2 },
   { eventType: "WICKET", batRuns: 0, extras: 0, isWicket: true, isLegalDelivery: true, weight: 6 },
 ];
 

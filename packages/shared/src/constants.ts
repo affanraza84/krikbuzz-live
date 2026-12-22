@@ -23,6 +23,8 @@ export const BALL_EVENT_TYPES = [
   "SIX",
   "WIDE",
   "NO_BALL",
+  "BYE",
+  "LEG_BYE",
   "WICKET",
 ] as const;
 
