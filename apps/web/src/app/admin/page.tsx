@@ -56,11 +56,13 @@ export default function AdminDashboardPage() {
         token
       );
       setMessage(
-        `Match "${matchId}": ${action} complete · running=${String(res.running)} · seq #${res.lastSeq}`
+        `Match "${matchId}": ${action.toUpperCase()} confirmed · running=${String(res.running)} · seq #${res.lastSeq}`
       );
       await loadMatches();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Simulation command failed.");
+      setError(
+        err instanceof Error ? err.message : "Simulation command failed."
+      );
     } finally {
       setBusyMatch(null);
     }
@@ -69,7 +71,7 @@ export default function AdminDashboardPage() {
   if (!hydrated) {
     return (
       <main className="mx-auto max-w-5xl px-4 py-12">
-        <div className="h-40 animate-pulse rounded-2xl border border-slate-800 bg-slate-900/50" />
+        <div className="h-40 animate-pulse rounded-2xl border border-slate-400/12 bg-[#101D2D]" />
       </main>
     );
   }
@@ -78,13 +80,14 @@ export default function AdminDashboardPage() {
     return (
       <main className="mx-auto max-w-md px-4 py-16">
         <Card className="p-8 text-center">
-          <h1 className="text-xl font-bold text-white">Sign in required</h1>
+          <Badge variant="warning">Authentication Required</Badge>
+          <h1 className="mt-3 text-xl font-bold text-white">Sign in required</h1>
           <p className="mt-2 text-sm text-slate-400">
-            Admin simulator controls require an authenticated administrator session.
+            Simulator controls require an authenticated administrator session.
           </p>
           <Link
             href="/login"
-            className="mt-5 inline-flex rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-slate-950 hover:bg-emerald-400"
+            className="mt-5 inline-flex min-h-[40px] items-center rounded-xl bg-[#B7F34A] px-5 py-2 text-sm font-bold text-[#07111F] hover:bg-[#c8f76c]"
           >
             Go to login
           </Link>
@@ -102,12 +105,12 @@ export default function AdminDashboardPage() {
             Administrator access only
           </h1>
           <p className="mt-2 text-sm text-slate-400">
-            Your account ({user.email}) has the {user.role} role. Simulation
-            commands are enforced server-side as ADMIN only.
+            Signed in as {user.email} ({user.role}). Match simulation is strictly
+            enforced server-side for ADMIN accounts.
           </p>
           <Link
             href="/matches/demo"
-            className="mt-5 inline-flex rounded-lg border border-slate-700 px-4 py-2 text-sm font-semibold text-slate-200 hover:border-slate-500"
+            className="mt-5 inline-flex min-h-[40px] items-center rounded-xl border border-[#22344D] bg-[#17263A] px-5 py-2 text-sm font-semibold text-slate-200 hover:border-[#B7F34A]/50"
           >
             Return to Live Centre
           </Link>
@@ -118,14 +121,14 @@ export default function AdminDashboardPage() {
 
   return (
     <main className="mx-auto max-w-5xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
-      <div className="flex flex-wrap items-center justify-between gap-4">
+      <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <Badge variant="warning">Admin Console</Badge>
-          <h1 className="mt-2 text-3xl font-extrabold text-white">
-            Simulator Control Room
+          <Badge variant="warning">Broadcast Control Room</Badge>
+          <h1 className="mt-2 text-3xl font-extrabold tracking-tight text-white">
+            Admin Simulator
           </h1>
           <p className="mt-1 text-sm text-slate-400">
-            Control autonomous delivery loops (≤ 3s interval, monotonic seq).
+            Control autonomous delivery loops (≤ 3s interval, monotonic sequence).
           </p>
         </div>
         <Button variant="secondary" onClick={loadMatches} disabled={loading}>
@@ -134,42 +137,51 @@ export default function AdminDashboardPage() {
       </div>
 
       {message ? (
-        <p role="status" className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-xs text-emerald-300">
+        <p
+          role="status"
+          className="rounded-xl border border-[#B7F34A]/35 bg-[#B7F34A]/10 px-4 py-3 text-xs font-medium text-[#B7F34A]"
+        >
           {message}
         </p>
       ) : null}
       {error ? (
-        <p role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-xs text-rose-300">
+        <p
+          role="alert"
+          className="rounded-xl border border-[#F05252]/35 bg-[#F05252]/10 px-4 py-3 text-xs font-medium text-red-300"
+        >
           {error}
         </p>
       ) : null}
 
       {loading ? (
-        <div className="h-44 animate-pulse rounded-2xl border border-slate-800 bg-slate-900/50" />
+        <div className="h-44 animate-pulse rounded-2xl border border-slate-400/12 bg-[#101D2D]" />
       ) : matches.length === 0 ? (
-        <Card className="p-8 text-center text-sm text-slate-400">
+        <Card className="p-10 text-center text-sm text-slate-400">
           No matches found in PostgreSQL. Run the seed script first.
         </Card>
       ) : (
         <div className="space-y-4">
           {matches.map((match) => (
             <Card key={match.id} className="p-6">
-              <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
                 <div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <Badge variant={match.status === "LIVE" ? "live" : "neutral"}>
                       {match.status}
                     </Badge>
-                    <span className="font-mono text-xs text-slate-400">
+                    <span className="font-mono text-[11px] text-slate-400">
                       id: {match.id}
                     </span>
                   </div>
-                  <h2 className="mt-2 text-lg font-bold text-white">
+                  <h2 className="mt-2.5 text-lg font-bold text-white">
                     {match.title}
                   </h2>
-                  <p className="mt-1 text-xs tabular-nums text-slate-400">
+                  <p className="mt-1 text-xs tabular-nums text-slate-300">
                     {match.battingTeam} {match.runs}/{match.wickets} ({match.overs} ov) ·
-                    CRR {match.runRate.toFixed(2)} · seq #{match.lastSeq}
+                    CRR {match.runRate.toFixed(2)} ·{" "}
+                    <span className="font-mono text-[#B7F34A]">
+                      seq #{match.lastSeq}
+                    </span>
                   </p>
                 </div>
 

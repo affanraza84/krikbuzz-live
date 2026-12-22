@@ -9,22 +9,33 @@ interface ScorecardProps {
 export function Scorecard({ balls }: ScorecardProps) {
   if (balls.length === 0) {
     return (
-      <div className="rounded-xl border border-dashed border-slate-800 p-8 text-center text-xs text-slate-400">
-        No deliveries recorded yet. Batting and bowling tables populate automatically from persisted balls.
+      <div className="rounded-2xl border border-dashed border-slate-700 bg-[#07111F]/50 p-10 text-center text-xs text-slate-400">
+        No deliveries recorded yet. Batting and bowling statistics calculate deterministically from persisted ball records.
       </div>
     );
   }
 
   const batters = new Map<
     string,
-    { name: string; runs: number; balls: number; fours: number; sixes: number; out: boolean }
+    {
+      name: string;
+      runs: number;
+      balls: number;
+      fours: number;
+      sixes: number;
+      out: boolean;
+    }
   >();
   const bowlers = new Map<
     string,
     { name: string; legalBalls: number; runs: number; wickets: number }
   >();
 
+  let totalExtras = 0;
+
   for (const ball of balls) {
+    totalExtras += ball.extras;
+
     const b = batters.get(ball.batsmanName) ?? {
       name: ball.batsmanName,
       runs: 0,
@@ -53,38 +64,58 @@ export function Scorecard({ balls }: ScorecardProps) {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       <section aria-label="Batting Scorecard" className="overflow-x-auto">
-        <h3 className="mb-3 text-xs font-semibold uppercase tracking-wider text-emerald-400">
-          Batting
-        </h3>
-        <table className="w-full text-left text-xs">
-          <thead className="border-b border-slate-800 text-slate-400">
+        <div className="mb-3 flex items-center justify-between">
+          <h3 className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#B7F34A]">
+            Batting
+          </h3>
+          <span className="text-xs text-slate-400 tabular-nums">
+            Extras: <strong className="text-white">{totalExtras}</strong>
+          </span>
+        </div>
+        <table className="w-full min-w-[380px] text-left text-xs">
+          <thead className="border-b border-slate-400/15 text-[10px] uppercase tracking-wider text-slate-400">
             <tr>
-              <th className="py-2 pr-4 font-medium">Batter</th>
-              <th className="px-2 py-2 text-right font-medium">R</th>
-              <th className="px-2 py-2 text-right font-medium">B</th>
-              <th className="px-2 py-2 text-right font-medium">4s</th>
-              <th className="px-2 py-2 text-right font-medium">6s</th>
-              <th className="pl-2 py-2 text-right font-medium">SR</th>
+              <th className="py-2.5 pr-4 font-bold">Batter</th>
+              <th className="px-2 py-2.5 text-right font-bold">R</th>
+              <th className="px-2 py-2.5 text-right font-bold">B</th>
+              <th className="px-2 py-2.5 text-right font-bold">4s</th>
+              <th className="px-2 py-2.5 text-right font-bold">6s</th>
+              <th className="pl-2 py-2.5 text-right font-bold">SR</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-800/60 text-slate-200">
+          <tbody className="divide-y divide-slate-400/10 text-slate-200">
             {[...batters.values()].map((b) => {
-              const sr = b.balls > 0 ? ((b.runs / b.balls) * 100).toFixed(1) : "0.0";
+              const sr =
+                b.balls > 0 ? ((b.runs / b.balls) * 100).toFixed(1) : "0.0";
               return (
-                <tr key={b.name}>
-                  <td className="py-2.5 pr-4 font-medium">
-                    {b.name}{" "}
-                    <span className="text-[10px] text-slate-500">
+                <tr key={b.name} className="hover:bg-[#17263A]/60">
+                  <td className="py-3 pr-4">
+                    <span className="font-semibold text-white">{b.name}</span>
+                    <span
+                      className={`ml-2 text-[10px] font-bold uppercase ${
+                        b.out ? "text-[#F05252]" : "text-emerald-400"
+                      }`}
+                    >
                       {b.out ? "out" : "not out"}
                     </span>
                   </td>
-                  <td className="px-2 py-2.5 text-right font-bold tabular-nums">{b.runs}</td>
-                  <td className="px-2 py-2.5 text-right tabular-nums text-slate-400">{b.balls}</td>
-                  <td className="px-2 py-2.5 text-right tabular-nums text-slate-400">{b.fours}</td>
-                  <td className="px-2 py-2.5 text-right tabular-nums text-slate-400">{b.sixes}</td>
-                  <td className="pl-2 py-2.5 text-right tabular-nums text-emerald-400">{sr}</td>
+                  <td className="px-2 py-3 text-right font-extrabold tabular-nums text-white">
+                    {b.runs}
+                  </td>
+                  <td className="px-2 py-3 text-right tabular-nums text-slate-400">
+                    {b.balls}
+                  </td>
+                  <td className="px-2 py-3 text-right tabular-nums text-slate-400">
+                    {b.fours}
+                  </td>
+                  <td className="px-2 py-3 text-right tabular-nums text-slate-400">
+                    {b.sixes}
+                  </td>
+                  <td className="pl-2 py-3 text-right font-semibold tabular-nums text-[#B7F34A]">
+                    {sr}
+                  </td>
                 </tr>
               );
             })}
@@ -93,20 +124,20 @@ export function Scorecard({ balls }: ScorecardProps) {
       </section>
 
       <section aria-label="Bowling Scorecard" className="overflow-x-auto">
-        <h3 className="mb-3 text-xs font-semibold uppercase tracking-wider text-emerald-400">
+        <h3 className="mb-3 text-[11px] font-bold uppercase tracking-[0.16em] text-[#B7F34A]">
           Bowling
         </h3>
-        <table className="w-full text-left text-xs">
-          <thead className="border-b border-slate-800 text-slate-400">
+        <table className="w-full min-w-[340px] text-left text-xs">
+          <thead className="border-b border-slate-400/15 text-[10px] uppercase tracking-wider text-slate-400">
             <tr>
-              <th className="py-2 pr-4 font-medium">Bowler</th>
-              <th className="px-2 py-2 text-right font-medium">O</th>
-              <th className="px-2 py-2 text-right font-medium">R</th>
-              <th className="px-2 py-2 text-right font-medium">W</th>
-              <th className="pl-2 py-2 text-right font-medium">Econ</th>
+              <th className="py-2.5 pr-4 font-bold">Bowler</th>
+              <th className="px-2 py-2.5 text-right font-bold">O</th>
+              <th className="px-2 py-2.5 text-right font-bold">R</th>
+              <th className="px-2 py-2.5 text-right font-bold">W</th>
+              <th className="pl-2 py-2.5 text-right font-bold">Econ</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-800/60 text-slate-200">
+          <tbody className="divide-y divide-slate-400/10 text-slate-200">
             {[...bowlers.values()].map((bw) => {
               const overs = `${Math.floor(bw.legalBalls / 6)}.${bw.legalBalls % 6}`;
               const econ =
@@ -114,12 +145,22 @@ export function Scorecard({ balls }: ScorecardProps) {
                   ? ((bw.runs / bw.legalBalls) * 6).toFixed(2)
                   : "0.00";
               return (
-                <tr key={bw.name}>
-                  <td className="py-2.5 pr-4 font-medium">{bw.name}</td>
-                  <td className="px-2 py-2.5 text-right tabular-nums text-slate-400">{overs}</td>
-                  <td className="px-2 py-2.5 text-right tabular-nums">{bw.runs}</td>
-                  <td className="px-2 py-2.5 text-right font-bold tabular-nums text-rose-300">{bw.wickets}</td>
-                  <td className="pl-2 py-2.5 text-right tabular-nums text-emerald-400">{econ}</td>
+                <tr key={bw.name} className="hover:bg-[#17263A]/60">
+                  <td className="py-3 pr-4 font-semibold text-white">
+                    {bw.name}
+                  </td>
+                  <td className="px-2 py-3 text-right tabular-nums text-slate-400">
+                    {overs}
+                  </td>
+                  <td className="px-2 py-3 text-right tabular-nums text-slate-200">
+                    {bw.runs}
+                  </td>
+                  <td className="px-2 py-3 text-right font-extrabold tabular-nums text-[#F05252]">
+                    {bw.wickets}
+                  </td>
+                  <td className="pl-2 py-3 text-right font-semibold tabular-nums text-[#B7F34A]">
+                    {econ}
+                  </td>
                 </tr>
               );
             })}

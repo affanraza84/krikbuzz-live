@@ -714,6 +714,25 @@ describe("Phase 1–4 API integration", () => {
     assert.ok(uBody.answer.includes("cannot answer speculative"));
   });
 
+  it("GET /api/matches/:id/balls and leaderboard return 200 empty arrays for an empty match and 404 for unknown match", async () => {
+    const emptyBalls = await fetch(`${baseUrl}/api/matches/demo/balls?since=0`);
+    assert.equal(emptyBalls.status, 200);
+    const ballsBody = (await emptyBalls.json()) as BallsSinceResponse;
+    assert.deepEqual(ballsBody.balls, []);
+    assert.equal(ballsBody.lastSeq, 0);
+
+    const emptyLb = await fetch(`${baseUrl}/api/matches/demo/leaderboard`);
+    assert.equal(emptyLb.status, 200);
+    const lbBody = (await emptyLb.json()) as LeaderboardEntry[];
+    assert.deepEqual(lbBody, []);
+
+    const missingBalls = await fetch(`${baseUrl}/api/matches/missing/balls?since=0`);
+    assert.equal(missingBalls.status, 404);
+
+    const missingLb = await fetch(`${baseUrl}/api/matches/missing/leaderboard`);
+    assert.equal(missingLb.status, 404);
+  });
+
   it("GET /api/matches/:id/balls?since=:seq replays missed deliveries", async () => {
     await simulator.step("demo", "FOUR");
     await simulator.step("demo", "SIX");

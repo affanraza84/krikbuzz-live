@@ -1,6 +1,6 @@
 "use client";
 
-import { useParams } from "next/navigation";
+import { useParams, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { useMatchSocket } from "@/hooks/useMatchSocket";
@@ -14,11 +14,32 @@ import { Scoreboard } from "@/components/match/Scoreboard";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 
-type CenterTab = "feed" | "scorecard" | "predictions";
+type CenterTab =
+  | "overview"
+  | "scorecard"
+  | "predictions"
+  | "leaderboard"
+  | "chat"
+  | "ai";
 
 export default function MatchCentrePage() {
   const params = useParams<{ id: string }>();
+  const searchParams = useSearchParams();
   const matchId = params.id ?? "demo";
+
+  const initialTab = (() => {
+    const t = searchParams.get("tab");
+    if (
+      t === "scorecard" ||
+      t === "predictions" ||
+      t === "leaderboard" ||
+      t === "chat" ||
+      t === "ai"
+    ) {
+      return t;
+    }
+    return "overview";
+  })();
 
   const token = useAuthStore((s) => s.token);
   const hydrate = useAuthStore((s) => s.hydrate);
@@ -37,9 +58,13 @@ export default function MatchCentrePage() {
   const setLeaderboard = useMatchStore((s) => s.setLeaderboard);
   const appendChatMessage = useMatchStore((s) => s.appendChatMessage);
 
-  const [tab, setTab] = useState<CenterTab>("feed");
+  const [tab, setTab] = useState<CenterTab>(initialTab);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setTab(initialTab);
+  }, [initialTab]);
 
   useEffect(() => {
     hydrate();
@@ -88,9 +113,12 @@ export default function MatchCentrePage() {
 
   if (loading) {
     return (
-      <main className="mx-auto max-w-7xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
-        <div className="h-44 animate-pulse rounded-2xl border border-slate-800 bg-slate-900/50" />
-        <div className="h-80 animate-pulse rounded-2xl border border-slate-800 bg-slate-900/50" />
+      <main className="mx-auto max-w-7xl space-y-5 px-4 py-6 sm:px-6 lg:px-8">
+        <div className="h-52 animate-pulse rounded-2xl border border-slate-400/12 bg-[#101D2D]" />
+        <div className="grid gap-6 lg:grid-cols-3">
+          <div className="h-96 animate-pulse rounded-2xl border border-slate-400/12 bg-[#101D2D] lg:col-span-2" />
+          <div className="h-96 animate-pulse rounded-2xl border border-slate-400/12 bg-[#101D2D]" />
+        </div>
       </main>
     );
   }
@@ -99,7 +127,7 @@ export default function MatchCentrePage() {
     return (
       <main className="mx-auto max-w-xl px-4 py-16">
         <Card className="p-8 text-center">
-          <p className="text-sm font-semibold text-rose-400">
+          <p className="text-sm font-bold text-red-400">
             {error ?? "Match unavailable"}
           </p>
           <Button variant="secondary" onClick={loadSnapshot} className="mt-4">
@@ -110,16 +138,20 @@ export default function MatchCentrePage() {
     );
   }
 
-  const tabs: Array<{ id: CenterTab; label: string }> = [
-    { id: "feed", label: "Live Feed" },
+  const tabs: Array<{ id: CenterTab; label: string; mobileOnly?: boolean }> = [
+    { id: "overview", label: "Live Feed" },
     { id: "scorecard", label: "Scorecard" },
-    { id: "predictions", label: "Predictions" },
+    { id: "predictions", label: "Predict" },
+    { id: "leaderboard", label: "Leaderboard" },
+    { id: "chat", label: "Chat", mobileOnly: true },
+    { id: "ai", label: "Ask AI", mobileOnly: true },
   ];
 
   return (
-    <main className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6 lg:px-8">
+    <main className="mx-auto max-w-7xl space-y-6 px-4 py-5 sm:px-6 lg:px-8">
       <Scoreboard
         match={match}
+        balls={balls}
         lastSeq={lastSeq}
         connectionStatus={connectionStatus}
         wsError={wsError}
@@ -130,7 +162,7 @@ export default function MatchCentrePage() {
           <div
             role="tablist"
             aria-label="Match centre sections"
-            className="flex gap-2 rounded-xl border border-slate-800 bg-slate-900/60 p-1.5"
+            className="flex gap-1.5 overflow-x-auto rounded-2xl border border-slate-400/15 bg-[#101D2D] p-1.5"
           >
             {tabs.map((item) => (
               <button
@@ -139,10 +171,12 @@ export default function MatchCentrePage() {
                 type="button"
                 aria-selected={tab === item.id}
                 onClick={() => setTab(item.id)}
-                className={`flex-1 rounded-lg px-3 py-2 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                className={`min-h-[36px] shrink-0 rounded-xl px-3.5 py-1.5 text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B7F34A] ${
+                  item.mobileOnly ? "lg:hidden" : ""
+                } ${
                   tab === item.id
-                    ? "bg-emerald-500 text-slate-950"
-                    : "text-slate-300 hover:bg-slate-800/80 hover:text-white"
+                    ? "bg-[#B7F34A] text-[#07111F]"
+                    : "text-slate-300 hover:bg-[#17263A] hover:text-white"
                 }`}
               >
                 {item.label}
@@ -150,25 +184,74 @@ export default function MatchCentrePage() {
             ))}
           </div>
 
-          <Card className="p-5 sm:p-6">
-            {tab === "feed" ? <BallTimeline balls={balls} /> : null}
-            {tab === "scorecard" ? <Scorecard balls={balls} /> : null}
-            {tab === "predictions" ? (
+          {tab === "overview" ? (
+            <Card className="p-4 sm:p-6">
+              <BallTimeline balls={balls} />
+            </Card>
+          ) : null}
+
+          {tab === "scorecard" ? (
+            <Card className="p-4 sm:p-6">
+              <Scorecard balls={balls} />
+            </Card>
+          ) : null}
+
+          {tab === "predictions" ? (
+            <Card className="p-4 sm:p-6">
               <PredictionsWidget
                 match={match}
                 leaderboard={leaderboard}
                 onRefreshLeaderboard={refreshLeaderboard}
               />
-            ) : null}
-          </Card>
+            </Card>
+          ) : null}
+
+          {tab === "leaderboard" ? (
+            <Card className="p-4 sm:p-6">
+              <PredictionsWidget
+                match={match}
+                leaderboard={leaderboard}
+                onRefreshLeaderboard={refreshLeaderboard}
+                showForm={false}
+              />
+            </Card>
+          ) : null}
+
+          {tab === "chat" ? (
+            <div className="lg:hidden">
+              <ChatAndAskRail
+                matchId={matchId}
+                messages={chatMessages}
+                onLocalMessage={appendChatMessage}
+                mode="chat"
+              />
+            </div>
+          ) : null}
+
+          {tab === "ai" ? (
+            <div className="lg:hidden">
+              <ChatAndAskRail
+                matchId={matchId}
+                messages={chatMessages}
+                onLocalMessage={appendChatMessage}
+                mode="ai"
+              />
+            </div>
+          ) : null}
         </div>
 
-        <aside aria-label="Chat and AI assistant">
-          <ChatAndAskRail
-            matchId={matchId}
-            messages={chatMessages}
-            onLocalMessage={appendChatMessage}
-          />
+        {/* Sticky Desktop Rail */}
+        <aside
+          aria-label="Ask AI and fan chat"
+          className="hidden lg:block"
+        >
+          <div className="sticky top-20">
+            <ChatAndAskRail
+              matchId={matchId}
+              messages={chatMessages}
+              onLocalMessage={appendChatMessage}
+            />
+          </div>
         </aside>
       </div>
     </main>

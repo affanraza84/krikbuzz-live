@@ -6,7 +6,7 @@ export function Card({
 }: HTMLAttributes<HTMLDivElement>) {
   return (
     <div
-      className={`rounded-2xl border border-slate-800/90 bg-slate-900/70 shadow-lg shadow-black/20 backdrop-blur ${className}`}
+      className={`rounded-2xl border border-slate-400/15 bg-[#101D2D] shadow-xl shadow-black/25 ${className}`}
       {...props}
     />
   );

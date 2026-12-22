@@ -6,7 +6,7 @@ export function Input({
 }: InputHTMLAttributes<HTMLInputElement>) {
   return (
     <input
-      className={`w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500 disabled:opacity-60 ${className}`}
+      className={`min-h-[42px] w-full rounded-xl border border-[#22344D] bg-[#07111F] px-3.5 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 transition focus:border-[#B7F34A] focus:outline-none focus:ring-2 focus:ring-[#B7F34A]/25 disabled:opacity-60 ${className}`}
       {...props}
     />
   );
